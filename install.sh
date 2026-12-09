@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="uwuclxdy/clauth"
+REPO="J-Krajewski/clauth"
 BINARY="clauth"
 NOCARGO=0
 

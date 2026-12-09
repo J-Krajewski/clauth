@@ -29,6 +29,10 @@
   <a href="https://github.com/uwuclxdy/clauth/wiki">Wiki</a>
 </p>
 
+> **About this fork.** Released clauth 0.18.1 and 0.18.2 can't add a first account on macOS: `clauth capture` stops with "the macOS Keychain holds a login no clauth account has saved" ([#158](https://github.com/uwuclxdy/clauth/issues/158)). The fix is on upstream `mommy` but not released yet. This fork publishes binaries built from upstream `mommy` (tags `v0.18.2-mac.N`), and its `install.sh` downloads them. The binaries still report 0.18.2, so self-update moves to the next upstream release (0.18.3 or later, which has the fix) and leaves this fork behind. Once that release is out, use upstream again.
+>
+> Install on a Mac: `curl -fsSL https://raw.githubusercontent.com/J-Krajewski/clauth/mommy/install.sh | bash -s -- --nocargo`
+
 **Juggle every Claude Code account from one terminal: switch in a keypress, track live 5h / 7d usage, auto-switch before a limit stops you, even hand a task to another account from inside Claude.**
 
 Most account tools do one half. clauth pairs instant **switching between multiple Claude Code accounts** with a live **usage monitor**, then wires the two together so a fallback chain moves you off an exhausted account before Claude Code ever blocks. Works with Claude Pro, Max, Ultra, Team, Enterprise OAuth accounts or any custom API endpoint. Linux, macOS, Windows.
@@ -64,7 +68,7 @@ cargo install clauth
 
 ```bash
 # no Rust toolchain needed; --nocargo forces a binary download
-curl -fsSL https://raw.githubusercontent.com/uwuclxdy/clauth/mommy/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/J-Krajewski/clauth/mommy/install.sh | bash
 ```
 
 Binary installs update themselves in the background within their major version: the running daemon and every TUI check at their start and then hourly, and the release is checksum and signature verified before anything is replaced. A new major version is never installed automatically; clauth names it, and you install it by hand after reading its release note. The Config tab's `auto-update` toggle turns updates off, and `CLAUTH_NO_UPDATE=1` overrides it. Cargo installs upgrade with `cargo install clauth`. On first launch clauth offers to install shell completions, asking before it touches your shell rc. More: [Install](https://github.com/uwuclxdy/clauth/wiki/Install).
