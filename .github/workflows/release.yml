@@ -35,7 +35,7 @@ jobs:
         # fallback release below. Pre-release suffixes (`v1.2.3-rc1`) need this relaxed.
         run: |
           ver="${GITHUB_REF_NAME#v}"
-          if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-mac\.[0-9]+)?$ ]]; then
             echo "::error::tag '${GITHUB_REF_NAME}' is not vX.Y.Z"; exit 1
           fi
 
