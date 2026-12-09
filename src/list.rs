@@ -62,6 +62,13 @@ struct Row {
     /// 5h / 7d window utilization as `NN%` (share consumed), `-` when no cache.
     five_h: String,
     seven_d: String,
+    /// Fork (CUB-6720): every other live window the entry carries — a claude
+    /// account's per-model weeks (`7d fable`), a codex account's per-model and
+    /// code-review limits — as `(label, NN%)`, in the entry's own order.
+    extra: Vec<(String, String)>,
+    /// Fork (CUB-6720): a codex account's credits and unavailable models, as
+    /// one trailing note (`credits 0; gpt-6-astra off until 12-10 07:38`).
+    codex_note: String,
     /// The third-party base url, or `-` for the default Anthropic endpoint.
     endpoint: String,
     disabled: bool,
@@ -154,6 +161,24 @@ impl Row {
             },
             five_h,
             seven_d,
+            extra: entry
+                .windows
+                .iter()
+                .filter(|w| {
+                    ![
+                        crate::usage::LABEL_5H,
+                        crate::usage::LABEL_7D,
+                        crate::usage::LABEL_30D,
+                    ]
+                    .contains(&w.label.as_str())
+                })
+                .map(|w| (w.label.clone(), format_pct(w.utilization_pct)))
+                .collect(),
+            codex_note: if claude {
+                String::new()
+            } else {
+                codex_note(typed_name)
+            },
             endpoint: entry.base_url.as_deref().unwrap_or("-").to_string(),
             disabled: entry.disabled,
             keyless: profile.is_some_and(|p| p.is_keyless()),
@@ -215,6 +240,63 @@ impl Row {
     }
 }
 
+/// Fork (CUB-6720): a codex account's credits balance and the models its
+/// server says are unavailable now, off its own usage cache; empty when the
+/// cache holds neither.
+fn codex_note(name: &crate::profile::ProfileName) -> String {
+    let Some(usage) = crate::profile_cache::load_profile_cache::<crate::usage::UsageInfo>(
+        name,
+        crate::profile_cache::USAGE_CACHE_FILE,
+    ) else {
+        return String::new();
+    };
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(c) = &usage.codex_credits {
+        parts.push(if c.unlimited {
+            "credits unlimited".to_string()
+        } else {
+            format!("credits {}", c.balance.as_deref().unwrap_or("-"))
+        });
+    }
+    for m in usage.codex_models.iter().filter(|m| !m.available) {
+        let until = m
+            .available_at
+            .as_deref()
+            .and_then(crate::usage::iso_to_epoch_secs)
+            .and_then(|secs| chrono::DateTime::from_timestamp(secs, 0))
+            .map(|t| {
+                format!(
+                    " until {}",
+                    t.with_timezone(&chrono::Local).format("%m-%d %H:%M")
+                )
+            })
+            .unwrap_or_default();
+        parts.push(format!("{} off{until}", m.model));
+    }
+    parts.join("; ")
+}
+
+/// The labels of `rows`' extra windows, first-seen order, each once.
+fn extra_labels(rows: &[Row]) -> Vec<String> {
+    let mut labels: Vec<String> = Vec::new();
+    for r in rows {
+        for (label, _) in &r.extra {
+            if !labels.contains(label) {
+                labels.push(label.clone());
+            }
+        }
+    }
+    labels
+}
+
+/// A row's figure under extra column `label`, `-` when it has no such window.
+fn extra_cell<'a>(row: &'a Row, label: &str) -> &'a str {
+    row.extra
+        .iter()
+        .find(|(l, _)| l == label)
+        .map_or("-", |(_, pct)| pct.as_str())
+}
+
 /// The `utilization_pct` of the window labeled `label`, formatted via
 /// [`format_pct`] (at most two decimals); `-` when the profile has no cache
 /// or no such window.
@@ -273,16 +355,49 @@ fn render_table(config: &AppConfig, entries: &[ProfileEntry]) -> String {
         )
     };
 
+    // Fork (CUB-6720): each section's extra windows as columns after 7d,
+    // headed by the window's own label (`7D FABLE USED`). Per section, so a
+    // codex limit never adds an empty column to the claude rows.
+    let extras = |section: &[Row]| -> (Vec<String>, String, Vec<String>) {
+        let labels = extra_labels(section);
+        let headers: Vec<String> = labels
+            .iter()
+            .map(|l| format!("{} USED", l.to_uppercase()))
+            .collect();
+        let widths: Vec<usize> = labels
+            .iter()
+            .zip(&headers)
+            .map(|(l, h)| col_width(h, section.iter().map(|r| extra_cell(r, l))))
+            .collect();
+        let header: String = headers
+            .iter()
+            .zip(&widths)
+            .map(|(h, w)| format!("  {}", pad_cells(h, *w, true)))
+            .collect();
+        let cells = section
+            .iter()
+            .map(|r| {
+                labels
+                    .iter()
+                    .zip(&widths)
+                    .map(|(l, w)| format!("  {}", pad_cells(extra_cell(r, l), *w, true)))
+                    .collect()
+            })
+            .collect();
+        (labels, header, cells)
+    };
+
     // Two leading columns: the 1-char active marker and a separating space.
     let mut out = String::new();
     if !rows.is_empty() {
+        let (_, extra_header, extra_cells) = extras(&rows);
         out.push_str(&format!(
-            "  {}  ENDPOINT\n",
+            "  {}{extra_header}  ENDPOINT\n",
             columns(h_name, h_plan, h_5h, h_7d)
         ));
-        for r in &rows {
+        for (r, extra) in rows.iter().zip(&extra_cells) {
             out.push_str(&format!(
-                "{} {}  {}{}\n",
+                "{} {}{extra}  {}{}\n",
                 r.marker,
                 columns(&r.name, &r.plan, &r.five_h, &r.seven_d),
                 r.endpoint,
@@ -294,11 +409,20 @@ fn render_table(config: &AppConfig, entries: &[ProfileEntry]) -> String {
         if !rows.is_empty() {
             out.push('\n');
         }
-        out.push_str(&format!("  {}\n", columns(h_codex, h_plan, h_5h, h_7d)));
-        // No ENDPOINT cell, so the state suffix follows the 7d cell directly.
-        for r in &codex_rows {
+        let (_, extra_header, extra_cells) = extras(&codex_rows);
+        out.push_str(&format!(
+            "  {}{extra_header}\n",
+            columns(h_codex, h_plan, h_5h, h_7d)
+        ));
+        // No ENDPOINT cell, so the state suffix follows the last window cell.
+        for (r, extra) in codex_rows.iter().zip(&extra_cells) {
+            let note = if r.codex_note.is_empty() {
+                String::new()
+            } else {
+                format!("  {}", r.codex_note)
+            };
             out.push_str(&format!(
-                "{} {}{}\n",
+                "{} {}{extra}{}{note}\n",
                 r.marker,
                 columns(&r.name, &r.plan, &r.five_h, &r.seven_d),
                 r.state_suffix(),

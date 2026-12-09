@@ -1869,6 +1869,9 @@ fn laid_out_chip_app() -> App {
         seven_day: None,
         resets: Some(12),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     tps_fixture(&mut app, &[name], 12.0);
     app
@@ -2114,6 +2117,9 @@ fn a_codex_chip_at_its_tightest_fit_draws_whole_on_both_sides_of_the_layout() {
         seven_day: None,
         resets: Some(12),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     // Past the layout, the codex row's blank live and t/s cells: the fill
     // widens their gaps with the panel.
@@ -5073,6 +5079,9 @@ fn a_codex_rows_usage_cells_sit_under_their_headers() {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     };
     let (config, readings) = config_with(vec![], None, vec![]);
     let app = App::new(config);
@@ -5119,6 +5128,9 @@ fn a_codex_row_shows_the_reset_chip_only_while_one_is_available() {
         seven_day: None,
         resets,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     };
     let (config, readings) = config_with(vec![], None, vec![]);
     let mut app = App::new(config);
@@ -5214,6 +5226,9 @@ fn a_reset_chip_sits_right_behind_the_7d_column() {
         seven_day: None,
         resets: Some(2),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     };
     let (config, readings) = config_with(vec![polled("lr2c", 80.0, 40.0, 3600)], None, vec![]);
     let mut app = App::new(config);
@@ -5295,6 +5310,9 @@ fn a_codex_reset_chip_never_sits_under_the_tps_header() {
         seven_day: None,
         resets: Some(2),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     };
     let (config, readings) = config_with(vec![], None, vec![]);
     let mut app = App::new(config);
@@ -5402,6 +5420,9 @@ fn a_chip_draws_behind_the_5h_column_when_the_7d_column_is_dropped() {
         seven_day: None,
         resets: Some(2),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     let widths = clock_widths(50, &app, &readings);
     assert_eq!(widths.seven_day, 0, "the pin's width drops the 7d column");
@@ -5457,6 +5478,9 @@ fn a_codex_reset_chip_charges_the_gap_then_the_name_then_sheds() {
                 seven_day: None,
                 resets: Some(12),
                 fetched_at: None,
+                extra_windows: Vec::new(),
+                credits: None,
+                models: Vec::new(),
             },
             CodexRow {
                 name: crate::profile::ProfileName::from("cx2"),
@@ -5467,6 +5491,9 @@ fn a_codex_reset_chip_charges_the_gap_then_the_name_then_sheds() {
                 seven_day: None,
                 resets: Some(2),
                 fetched_at: None,
+                extra_windows: Vec::new(),
+                credits: None,
+                models: Vec::new(),
             },
         ]
     };
@@ -5590,6 +5617,9 @@ fn the_below_cap_chip_still_shows_where_the_name_pays_for_it() {
         seven_day: None,
         resets: Some(12),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     for (w, want) in BELOW_CAP_CHIP_FRAMES {
         let rows = accounts_rows(&app, *w, 12);
@@ -5622,6 +5652,9 @@ fn an_absurd_codex_reading_draws_clipped_instead_of_panicking_the_band() {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     for w in [127u16, 130, 160, 200] {
         let mut term =
@@ -5656,6 +5689,9 @@ fn a_banked_codex_chip_never_clips_just_above_the_cap() {
         seven_day: None,
         resets: Some(12),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     // The chip's clip window sits just above the cap, wherever the charged row
     // leaves less ride than half the leftover: sweep the whole window.
@@ -5845,6 +5881,9 @@ fn the_chip_never_shrinks_a_claude_name_above_the_cap() {
             seven_day: None,
             resets: Some(12),
             fetched_at: None,
+            extra_windows: Vec::new(),
+            credits: None,
+            models: Vec::new(),
         }]
     };
     for display in [None, Some(ResetDisplay::Both)] {
@@ -8353,6 +8392,9 @@ fn the_active_codex_row_carries_the_codex_mark() {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     };
     let (config, readings) = config_with(vec![], None, vec![]);
     let app = App::new(config);
@@ -9010,6 +9052,9 @@ fn codex_row(name: &str, plan: Option<&str>) -> CodexRow {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }
 }
 
@@ -10065,6 +10110,9 @@ fn both22_app(display: Option<ResetDisplay>, chip: bool) -> App {
             seven_day: None,
             resets: Some(12),
             fetched_at: None,
+            extra_windows: Vec::new(),
+            credits: None,
+            models: Vec::new(),
         }];
     }
     app
@@ -10102,6 +10150,9 @@ fn dropped_seven_app(display: Option<ResetDisplay>) -> App {
         }),
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     app
 }
@@ -10150,6 +10201,9 @@ fn chip_order_app() -> App {
         seven_day: None,
         resets: Some(12),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     app
 }
@@ -10770,6 +10824,9 @@ fn chip19_app() -> App {
         seven_day: None,
         resets: Some(1_000_000_000_000_000_000),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     app
 }
@@ -10947,6 +11004,9 @@ fn no_live_or_tps_app() -> App {
         }),
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     app
 }
@@ -11077,6 +11137,9 @@ fn bare_seven_tier_app() -> App {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     app
 }
@@ -11181,6 +11244,9 @@ fn a_usage_column_at_its_bare_reading_takes_no_bar_share() {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     let readings = app.readings_snapshot();
     let base = clock_widths(OVERVIEW_MAX_W, &app, &readings);
@@ -11338,6 +11404,9 @@ fn mixed_chip_app(display: Option<ResetDisplay>) -> App {
         seven_day: None,
         resets: Some(12),
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     app
 }
@@ -12064,6 +12133,9 @@ fn the_codex_plan_cell_stills_under_reduce_motion() {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     let plan_cells = |app: &mut App, still: bool, phase_ms: u64| -> Vec<ratatui::style::Color> {
         app.config().state.reduce_motion = still;

@@ -733,12 +733,13 @@ impl OverviewWidths {
         // the column gaps in the width budget below.
         let mut chips: Vec<(usize, usize)> = Vec::new();
         if app.harness_filter.shows_codex() {
-            chips.extend(
-                app.codex_rows
-                    .iter()
-                    .filter_map(|r| r.resets)
-                    .map(|count| (grapheme_cells(&format!("↺ {count}")), 0)),
-            );
+            chips.extend(app.codex_rows.iter().filter_map(|r| {
+                let resets = r
+                    .resets
+                    .map_or(0, |count| grapheme_cells(&format!("↺ {count}")));
+                let scoped = chip_cells(&None, &codex_scoped_chip(r, now));
+                (resets > 0 || scoped > 0).then_some((resets, scoped))
+            }));
         }
         if app.harness_filter.shows_claude() {
             let cfg = app.config();
@@ -749,8 +750,10 @@ impl OverviewWidths {
                     .map(|r| r.usable)
                     .filter(|count| *count > 0)
                     .map_or(0, |count| grapheme_cells(&format!("↺ {count}")));
-                let plan = overview_plan_chip(app, &cfg, p, readings, dead_logins, now)
-                    .map_or(0, |chip| grapheme_cells(&chip));
+                let plan = chip_cells(
+                    &overview_plan_chip(app, &cfg, p, readings, dead_logins, now),
+                    &claude_scoped_chip(readings, p.name.as_str(), now),
+                );
                 (resets > 0 || plan > 0).then_some((resets, plan))
             }));
         }
@@ -1392,7 +1395,7 @@ fn overview_header(widths: &OverviewWidths, deepseek: bool) -> Line<'static> {
             theme::label(),
         ));
     }
-    push_chip_slot(&mut spans, widths, None, None);
+    push_chip_slot(&mut spans, widths, None, None, None);
     if widths.live > 0 {
         spans.push(gap(widths, Gap::Live));
         spans.push(Span::styled(fixed("live", widths.live), theme::label()));
@@ -1417,6 +1420,7 @@ fn push_chip_slot(
     widths: &OverviewWidths,
     count: Option<i64>,
     plan: Option<String>,
+    scoped: Option<(String, f64)>,
 ) {
     if widths.chip_w == 0 {
         return;
@@ -1441,8 +1445,80 @@ fn push_chip_slot(
         let (chip, _) = fixed_split(&plan, room);
         room = room.saturating_sub(grapheme_cells(&chip));
         spans.push(Span::styled(chip, theme::warning()));
+        if scoped.is_some() && room > 0 {
+            spans.push(Span::raw(" "));
+            room -= 1;
+        }
+    } else if both && scoped.is_some() && room > 0 {
+        // `↺ N` drew with no plan chip: one space before the scoped chip.
+        spans.push(Span::raw(" "));
+        room -= 1;
+    }
+    if let Some((text, pct)) = scoped {
+        let (chip, _) = fixed_split(&text, room);
+        room = room.saturating_sub(grapheme_cells(&chip));
+        spans.push(Span::styled(
+            chip,
+            Style::default().fg(theme::util_color(pct)),
+        ));
     }
     spans.push(Span::raw(" ".repeat(room)));
+}
+
+/// Fork (CUB-6720): the cells a row's plan chip and scoped chip take
+/// together, one space between them: the width the slot is charged for.
+fn chip_cells(plan: &Option<String>, scoped: &Option<(String, f64)>) -> usize {
+    let plan = plan.as_deref().map_or(0, grapheme_cells);
+    let scoped = scoped.as_ref().map_or(0, |(t, _)| grapheme_cells(t));
+    plan + scoped + usize::from(plan > 0 && scoped > 0)
+}
+
+/// Fork (CUB-6720): `fable 77%` (one entry per live per-model week, the `7d `
+/// prefix dropped) for a claude row, colored by the fullest; `None` with none.
+fn claude_scoped_chip(readings: &ReadingsSnapshot, name: &str, now: i64) -> Option<(String, f64)> {
+    let usage = readings.usage_of(name)?;
+    scoped_chip(
+        usage
+            .weekly_scoped
+            .iter()
+            .map(|w| (w.label.strip_prefix("7d ").unwrap_or(&w.label), &w.window)),
+        now,
+    )
+}
+
+/// Fork (CUB-6720): a codex row's extra limits (`7d code review 0%`) as one chip.
+fn codex_scoped_chip(row: &CodexRow, now: i64) -> Option<(String, f64)> {
+    scoped_chip(
+        row.extra_windows
+            .iter()
+            .map(|w| (w.label.as_str(), &w.window)),
+        now,
+    )
+}
+
+/// The live windows of `windows` as `label NN%` joined by two spaces, with
+/// the highest utilization; a window past its reset is the previous one's
+/// last reading and drops.
+fn scoped_chip<'a>(
+    windows: impl Iterator<Item = (&'a str, &'a UsageWindow)>,
+    now: i64,
+) -> Option<(String, f64)> {
+    let live: Vec<(&str, f64)> = windows
+        .filter(|(_, w)| {
+            w.resets_at
+                .as_deref()
+                .and_then(iso_to_epoch_secs)
+                .is_none_or(|at| at > now)
+        })
+        .map(|(label, w)| (label, w.utilization))
+        .collect();
+    let max = live.iter().map(|(_, p)| *p).reduce(f64::max)?;
+    let text = live
+        .iter()
+        .map(|(label, pct)| format!("{label} {}", crate::format::format_pct(*pct)))
+        .collect::<Vec<_>>()
+        .join("  ");
+    Some((text, max))
 }
 
 /// The phase a row's identity wave samples: the animation clock, or under
@@ -1531,7 +1607,13 @@ fn render_codex_row(
         spans.push(gap(widths, Gap::SevenDay));
         spans.push(cell(row.seven_day.as_ref(), labels.seven, widths.seven_day));
     }
-    push_chip_slot(&mut spans, widths, row.resets, None);
+    push_chip_slot(
+        &mut spans,
+        widths,
+        row.resets,
+        None,
+        codex_scoped_chip(row, widths.now),
+    );
     if widths.live > 0 {
         spans.push(gap(widths, Gap::Live));
         spans.push(Span::raw(" ".repeat(widths.live)));
@@ -1661,7 +1743,7 @@ fn render_pool_row(
             " ".repeat(widths.seven_day.saturating_sub(seven_len)),
         ));
     }
-    push_chip_slot(&mut spans, widths, None, None);
+    push_chip_slot(&mut spans, widths, None, None, None);
     if widths.live > 0 {
         spans.push(gap(widths, Gap::Live));
         spans.push(Span::raw(" ".repeat(widths.live)));
@@ -2044,7 +2126,8 @@ fn render_overview_row_with(
         .map(|r| i64::from(r.usable))
         .filter(|n| *n > 0);
     let plan = overview_plan_chip(app, &cfg, profile, readings, dead_logins, widths.now);
-    push_chip_slot(&mut spans, widths, resets, plan);
+    let scoped = claude_scoped_chip(readings, profile.name.as_str(), widths.now);
+    push_chip_slot(&mut spans, widths, resets, plan, scoped);
     if widths.live > 0 {
         spans.push(gap(widths, Gap::Live));
         spans.push(live_cell(

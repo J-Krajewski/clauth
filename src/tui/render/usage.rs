@@ -512,16 +512,55 @@ fn draw_codex_usage_detail(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     let reset_fmt = ResetFmt::from_state(&app.config().state);
     let now = now_epoch_secs();
-    let stats = window_stats(
-        &[
-            ("5h", row.five_hour.as_ref()),
-            ("7d", row.seven_day.as_ref()),
-        ],
-        reset_fmt,
-        now,
+    // Fork (CUB-6720): the account's other limits (per-model, code review)
+    // follow the 5h and 7d bars as bars of their own.
+    let mut windows: Vec<(&str, Option<&UsageWindow>)> = vec![
+        ("5h", row.five_hour.as_ref()),
+        ("7d", row.seven_day.as_ref()),
+    ];
+    windows.extend(
+        row.extra_windows
+            .iter()
+            .map(|w| (w.label.as_str(), Some(&w.window))),
     );
+    let stats = window_stats(&windows, reset_fmt, now);
     if !stats.is_empty() {
         lines.extend(render_stat_block(&stats, inner.width));
+    }
+    // Fork (CUB-6720): credits and model availability, as plain facts.
+    if row.credits.is_some() || !row.models.is_empty() {
+        lines.push(Line::from(""));
+    }
+    if let Some(c) = &row.credits {
+        let text = if c.unlimited {
+            "unlimited".to_string()
+        } else {
+            escape_control(c.balance.as_deref().unwrap_or(NO_DATA))
+        };
+        lines.push(Line::from(vec![
+            key_span("credits"),
+            Span::styled(text, theme::accent()),
+        ]));
+    }
+    for m in &row.models {
+        let (text, style) = if m.available {
+            ("available".to_string(), theme::accent())
+        } else {
+            let until = m
+                .available_at
+                .as_deref()
+                .and_then(crate::usage::iso_to_epoch_secs)
+                .map(|at| at - now)
+                .filter(|secs| *secs > 0)
+                .map(|secs| format!(" · back in {}", crate::usage::humanize_duration(secs)))
+                .unwrap_or_default();
+            (format!("unavailable{until}"), theme::danger())
+        };
+        lines.push(Line::from(vec![
+            key_span("model"),
+            Span::styled(format!("{}  ", escape_control(&m.model)), theme::dim()),
+            Span::styled(text, style),
+        ]));
     }
     render_usage_lines(frame, inner, app, lines);
 }

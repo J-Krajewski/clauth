@@ -12,7 +12,10 @@
 
 use serde::Deserialize;
 
-use super::fetch::{FetchError, LimitResets, PlanInfo, UsageInfo, UsageWindow, epoch_secs_to_iso};
+use super::fetch::{
+    CodexCredits, CodexModelUsage, FetchError, LimitResets, PlanInfo, ScopedWindow, UsageInfo,
+    UsageWindow, epoch_secs_to_iso,
+};
 
 /// The ChatGPT-flavored usage endpoint. codex's client also knows an
 /// `/api/codex/usage` spelling for API-key accounts (`PathStyle::CodexApi`);
@@ -57,6 +60,39 @@ struct RawRateLimit {
     secondary_window: Option<RawWindow>,
 }
 
+/// Fork (CUB-6720): one `additional_rate_limits` entry — a limit on one model
+/// or feature, with the same primary/secondary window pair as the main one.
+#[derive(Debug, Clone, Deserialize, Default)]
+struct RawAdditionalLimit {
+    #[serde(default)]
+    limit_name: Option<String>,
+    #[serde(default)]
+    metered_feature: Option<String>,
+    #[serde(default)]
+    rate_limit: Option<RawRateLimit>,
+}
+
+/// Fork (CUB-6720): the `credits` block.
+#[derive(Debug, Clone, Deserialize, Default)]
+struct RawCredits {
+    #[serde(default)]
+    has_credits: bool,
+    #[serde(default)]
+    unlimited: bool,
+    /// A string on every observed body (`"0"`); a number is accepted too.
+    #[serde(default)]
+    balance: Option<serde_json::Value>,
+}
+
+/// Fork (CUB-6720): one `model_usage` entry.
+#[derive(Debug, Clone, Deserialize, Default)]
+struct RawModelUsage {
+    #[serde(default)]
+    available: bool,
+    #[serde(default)]
+    available_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct RawReachedType {
     #[serde(rename = "type", default)]
@@ -83,6 +119,72 @@ struct RawUsage {
     /// Rides this same response, so reading it costs no extra request.
     #[serde(default)]
     rate_limit_reset_credits: Option<RawResetCredits>,
+    /// Fork (CUB-6720): the rest of the body, shown and never judged.
+    #[serde(default)]
+    code_review_rate_limit: Option<RawRateLimit>,
+    #[serde(default)]
+    additional_rate_limits: Option<Vec<RawAdditionalLimit>>,
+    #[serde(default)]
+    model_usage: Option<std::collections::BTreeMap<String, RawModelUsage>>,
+    #[serde(default)]
+    credits: Option<RawCredits>,
+}
+
+/// A window's duration as a short label: `5h`, `7d`, `30d`; `None` when the
+/// server sent no usable duration.
+fn duration_label(secs: i64) -> Option<String> {
+    if secs <= 0 {
+        return None;
+    }
+    if secs < 24 * 3600 {
+        Some(format!("{}h", (secs + 1800) / 3600))
+    } else {
+        Some(format!("{}d", (secs + 43_200) / 86_400))
+    }
+}
+
+/// Fork (CUB-6720): every window of one extra limit as labeled display rows.
+/// A window with no duration falls back to its position (`5h` primary, `7d`
+/// secondary), the same layout rule the main pair uses. `limit_reached` lifts
+/// the fuller window to 100%, as the main pair does, so a blocked limit never
+/// reads as headroom.
+fn extra_rows(name: &str, limit: &RawRateLimit, now_secs: i64) -> Vec<ScopedWindow> {
+    let mut rows: Vec<ScopedWindow> = [
+        (limit.primary_window.as_ref(), "5h"),
+        (limit.secondary_window.as_ref(), "7d"),
+    ]
+    .into_iter()
+    .filter_map(|(raw, fallback)| {
+        let raw = raw?;
+        let dur = duration_label(raw.limit_window_seconds).unwrap_or_else(|| fallback.to_string());
+        Some(ScopedWindow {
+            label: format!("{dur} {name}"),
+            window: window_from_raw(raw, now_secs),
+        })
+    })
+    .collect();
+    if limit.limit_reached
+        && let Some(fullest) = rows
+            .iter_mut()
+            .max_by(|a, b| a.window.utilization.total_cmp(&b.window.utilization))
+    {
+        fullest.window.utilization = fullest.window.utilization.max(100.0);
+    }
+    rows
+}
+
+/// Fork (CUB-6720): a display name for an extra limit — its `limit_name`, else
+/// its `metered_feature`, with `_`/`-` turned into spaces and lowercased.
+fn extra_limit_name(limit: &RawAdditionalLimit) -> String {
+    limit
+        .limit_name
+        .as_deref()
+        .or(limit.metered_feature.as_deref())
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or("other")
+        .trim()
+        .replace('_', " ")
+        .to_lowercase()
 }
 
 /// Which named slot a window of `secs` belongs to, or `None` when the server
@@ -175,6 +277,16 @@ pub(crate) fn map_usage(body: &str, now_secs: i64) -> Result<UsageInfo, FetchErr
         }
     }
 
+    let mut extra_windows: Vec<ScopedWindow> = Vec::new();
+    for limit in raw.additional_rate_limits.as_deref().unwrap_or_default() {
+        if let Some(rl) = &limit.rate_limit {
+            extra_windows.extend(extra_rows(&extra_limit_name(limit), rl, now_secs));
+        }
+    }
+    if let Some(rl) = &raw.code_review_rate_limit {
+        extra_windows.extend(extra_rows("code review", rl, now_secs));
+    }
+
     Ok(UsageInfo {
         plan: Some(PlanInfo {
             codex_plan: raw
@@ -193,6 +305,26 @@ pub(crate) fn map_usage(body: &str, now_secs: i64) -> Result<UsageInfo, FetchErr
             usable: u32::try_from(c.available_count.max(0)).unwrap_or(u32::MAX),
             ..LimitResets::default()
         }),
+        extra_windows,
+        codex_credits: raw.credits.map(|c| CodexCredits {
+            has_credits: c.has_credits,
+            unlimited: c.unlimited,
+            balance: match c.balance {
+                Some(serde_json::Value::String(s)) if !s.is_empty() => Some(s),
+                Some(serde_json::Value::Number(n)) => Some(n.to_string()),
+                _ => None,
+            },
+        }),
+        codex_models: raw
+            .model_usage
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(model, m)| CodexModelUsage {
+                model,
+                available: m.available,
+                available_at: m.available_at.filter(|a| !a.is_empty()),
+            })
+            .collect(),
         ..UsageInfo::default()
     })
 }

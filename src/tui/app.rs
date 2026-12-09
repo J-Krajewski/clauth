@@ -5802,6 +5802,13 @@ pub(crate) struct CodexRow {
     /// file's mtime (a pre-`fetched_at` cache, or a stamp past the clock).
     /// `None` = no readable cache, so the pane reads `not read yet`.
     pub(crate) fetched_at: Option<u64>,
+    /// Fork (CUB-6720): the account's other limits (per-model, code review),
+    /// shown under the 5h and 7d bars.
+    pub(crate) extra_windows: Vec<crate::usage::ScopedWindow>,
+    /// Fork (CUB-6720): the credits balance.
+    pub(crate) credits: Option<crate::usage::CodexCredits>,
+    /// Fork (CUB-6720): per-model availability.
+    pub(crate) models: Vec<crate::usage::CodexModelUsage>,
 }
 
 /// [`codex_rows_landed`]'s rows, for the tests that only need the snapshot.
@@ -5870,6 +5877,15 @@ fn codex_rows_from(state: &crate::codex_profiles::CodexState) -> Vec<CodexRow> {
                     .map(|r| r.usable as i64)
                     .filter(|count| *count > 0),
                 fetched_at: crate::usage::usage_cache_clock_of(name, cached.as_ref()),
+                extra_windows: cached
+                    .as_ref()
+                    .map(|u| u.extra_windows.clone())
+                    .unwrap_or_default(),
+                credits: cached.as_ref().and_then(|u| u.codex_credits.clone()),
+                models: cached
+                    .as_ref()
+                    .map(|u| u.codex_models.clone())
+                    .unwrap_or_default(),
             }
         })
         .collect()

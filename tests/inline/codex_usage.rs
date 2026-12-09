@@ -321,3 +321,86 @@ fn a_401_from_the_usage_endpoint_is_reported_as_its_status() {
     assert!(matches!(err, FetchError::Status(401)), "got {err:?}");
     assert_eq!(handle.join().expect("join stub").len(), 1);
 }
+
+/// Fork (CUB-6720): the rest of the body — per-model limits, the code-review
+/// limit, credits and model availability — lands in the display-only fields,
+/// labeled by duration then name, while the main 5h/7d pair is untouched.
+#[test]
+fn the_rest_of_the_body_lands_in_the_display_fields() {
+    let body = r#"{
+        "plan_type": "prolite",
+        "rate_limit": {
+            "allowed": false, "limit_reached": true,
+            "primary_window": {"used_percent": 100, "limit_window_seconds": 604800, "reset_after_seconds": 0, "reset_at": 1700000000},
+            "secondary_window": null
+        },
+        "code_review_rate_limit": {
+            "allowed": true, "limit_reached": false,
+            "primary_window": {"used_percent": 12, "limit_window_seconds": 604800, "reset_after_seconds": 0, "reset_at": 1700000000}
+        },
+        "additional_rate_limits": [{
+            "limit_name": "GPT_6_Astra", "metered_feature": "codex_astra",
+            "rate_limit": {
+                "allowed": false, "limit_reached": true,
+                "primary_window": {"used_percent": 80, "limit_window_seconds": 18000, "reset_after_seconds": 0, "reset_at": 1600001000},
+                "secondary_window": {"used_percent": 30, "limit_window_seconds": 604800, "reset_after_seconds": 0, "reset_at": 1600500000}
+            }
+        }],
+        "model_usage": {"gpt-6-astra": {"available": false, "available_at": "2026-12-10T07:38:04Z", "credits_would_enable": true}},
+        "credits": {"has_credits": false, "unlimited": false, "balance": "0"}
+    }"#;
+    let info = map_usage(body, 1_600_000_000).expect("parses");
+    let extra: Vec<(&str, f64)> = info
+        .extra_windows
+        .iter()
+        .map(|w| (w.label.as_str(), w.window.utilization))
+        .collect();
+    assert_eq!(
+        extra,
+        vec![
+            ("5h gpt 6 astra", 100.0),
+            ("7d gpt 6 astra", 30.0),
+            ("7d code review", 12.0),
+        ],
+        "limit_reached lifts the fuller window of that limit to 100%"
+    );
+    assert_eq!(info.seven_day.as_ref().map(|w| w.utilization), Some(100.0));
+    assert!(
+        info.weekly_scoped.is_empty(),
+        "nothing reaches the gated vec"
+    );
+    assert_eq!(
+        info.codex_credits,
+        Some(CodexCredits {
+            has_credits: false,
+            unlimited: false,
+            balance: Some("0".to_string()),
+        })
+    );
+    assert_eq!(
+        info.codex_models,
+        vec![CodexModelUsage {
+            model: "gpt-6-astra".to_string(),
+            available: false,
+            available_at: Some("2026-12-10T07:38:04Z".to_string()),
+        }]
+    );
+    let labels: Vec<&str> = info.windows().into_iter().map(|(l, _)| l).collect();
+    assert_eq!(
+        labels,
+        vec!["7d", "5h gpt 6 astra", "7d gpt 6 astra", "7d code review"],
+        "the display windows follow the main pair"
+    );
+}
+
+/// Fork (CUB-6720): an older body with none of the extra blocks still parses,
+/// with the display fields empty.
+#[test]
+fn a_body_without_the_extra_blocks_leaves_them_empty() {
+    let body =
+        r#"{"rate_limit": {"primary_window": {"used_percent": 5, "limit_window_seconds": 18000}}}"#;
+    let info = map_usage(body, 1_600_000_000).expect("parses");
+    assert!(info.extra_windows.is_empty());
+    assert!(info.codex_credits.is_none());
+    assert!(info.codex_models.is_empty());
+}

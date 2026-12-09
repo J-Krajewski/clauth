@@ -18656,6 +18656,9 @@ fn a_rehome_starts_the_new_subjects_detail_at_its_first_row() {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     app.tab = Tab::Setup;
     super::handle_key(&mut app, key(KeyCode::Down));
@@ -72606,6 +72609,9 @@ fn a_move_on_the_overview_ends_the_kept_disabled_selection() {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     handle_key(&mut app, alt_digit('2'));
     handle_key(&mut app, crate::testutil::key(KeyCode::Down));
@@ -72651,6 +72657,9 @@ fn a_visit_keeps_a_disabled_selection_when_a_hidden_codex_row_is_remembered() {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     handle_key(&mut app, crate::testutil::key(KeyCode::Down));
     handle_key(&mut app, crate::testutil::key(KeyCode::Down));

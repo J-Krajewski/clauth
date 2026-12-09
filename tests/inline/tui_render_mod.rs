@@ -6880,6 +6880,9 @@ fn page_never_skips_content() {
                 seven_day: None,
                 resets: None,
                 fetched_at: None,
+                extra_windows: Vec::new(),
+                credits: None,
+                models: Vec::new(),
             })
             .collect();
         a.tab = Tab::Overview;
@@ -8619,6 +8622,9 @@ fn p1_readings_app() -> App {
                 seven_day: window,
                 resets: None,
                 fetched_at: None,
+                extra_windows: Vec::new(),
+                credits: None,
+                models: Vec::new(),
             }
         })
         .collect();

@@ -3124,6 +3124,9 @@ fn three_band_setup_app(broken: bool) -> App {
         seven_day: None,
         resets: None,
         fetched_at: None,
+        extra_windows: Vec::new(),
+        credits: None,
+        models: Vec::new(),
     }];
     app.shunt_pool = ShuntPool::Read(vec![PoolProvider {
         name: "claude-main".to_string(),

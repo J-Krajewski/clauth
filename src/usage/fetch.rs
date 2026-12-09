@@ -364,6 +364,30 @@ fn json_to_dollars(v: &serde_json::Value) -> Option<f64> {
     }
 }
 
+/// Fork (CUB-6720): a codex account's credits balance, as the server spells it.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub(crate) struct CodexCredits {
+    #[serde(default)]
+    pub(crate) has_credits: bool,
+    #[serde(default)]
+    pub(crate) unlimited: bool,
+    /// The balance string the server sent (`"0"`, `"12.50"`), `None` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) balance: Option<String>,
+}
+
+/// Fork (CUB-6720): whether one codex model can be used now, and when it can
+/// again.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub(crate) struct CodexModelUsage {
+    pub(crate) model: String,
+    #[serde(default)]
+    pub(crate) available: bool,
+    /// ISO-8601 instant the model is available again, when the server gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) available_at: Option<String>,
+}
+
 /// A per-model weekly window derived from a `weekly_scoped` entry in the
 /// `/usage` `limits[]` array. `label` is built from the scope's model name
 /// (`"7d fable"`, `"7d opus"`, …), so a model the server adds later shows up as
@@ -806,6 +830,21 @@ pub(crate) struct UsageInfo {
     /// `clauth limit-reset`, run by the operator, which reads the block directly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) limit_resets: Option<LimitResets>,
+    /// Fork (CUB-6720): a codex account's other limits off the same `wham/usage`
+    /// body — each `additional_rate_limits` window (per-model or per-feature)
+    /// and the code-review limit — labeled by duration then name (`7d code
+    /// review`, `5h gpt-6-astra`). DISPLAY ONLY: no walk, gate or scheduler
+    /// verdict reads this vec, unlike [`Self::weekly_scoped`], so a spent
+    /// code-review week never moves the codex chain.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) extra_windows: Vec<ScopedWindow>,
+    /// Fork (CUB-6720): a codex account's `credits` block (balance, unlimited).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) codex_credits: Option<CodexCredits>,
+    /// Fork (CUB-6720): a codex account's `model_usage` map, one entry per
+    /// model the server names, in name order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) codex_models: Vec<CodexModelUsage>,
     /// The authoritative 5h-window open instant, in epoch seconds. Present only
     /// on the synthetic stamp a landed kick wrote ([`crate::usage::scheduler`]'s
     /// `mark_window_open`): a history line carrying it is clauth's own durable
@@ -882,6 +921,9 @@ impl UsageInfo {
             out.push((LABEL_30D, w));
         }
         for s in &self.weekly_scoped {
+            out.push((s.label.as_str(), &s.window));
+        }
+        for s in &self.extra_windows {
             out.push((s.label.as_str(), &s.window));
         }
         out
@@ -2001,6 +2043,9 @@ fn assemble_usage(
                 // Codex-only readings: the claude body carries neither.
                 codex_limit_reached: None,
                 limit_resets: None,
+                extra_windows: Vec::new(),
+                codex_credits: None,
+                codex_models: Vec::new(),
                 open_at: None,
                 fetched_at: None,
                 five_hour_read_at: None,
